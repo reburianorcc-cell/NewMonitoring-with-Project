@@ -1,33 +1,14 @@
-# Credentials and private configuration
-.env
-.env.*
-!.env.example
-.streamlit/secrets.toml
-*.key
-*.pem
-
-# Local databases
-*.db
-*.sqlite
-*.sqlite3
-
-# Python cache and test artifacts
+.streamlit/
 __pycache__/
-*.py[cod]
-.pytest_cache/
-.mypy_cache/
+*.pyc
+dashboard_admin.db
 
-# Local Python environments
-.venv/
-venv/
+.streamlit/
+__pycache__/
+*.pyc
+dashboard_admin.db
 
-# Uploaded and generated temporary files
-uploads/
-temp/
-tmp/
-
-# Editor and operating-system files
-.DS_Store
-Thumbs.db
-.vscode/
-.idea/
+.streamlit/
+__pycache__/
+*.pyc
+dashboard_admin.db

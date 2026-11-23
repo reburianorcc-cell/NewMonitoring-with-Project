@@ -4,6 +4,7 @@
 import base64
 import html
 import sqlite3
+from contextlib import nullcontext
 from datetime import date, datetime
 from io import BytesIO
 from pathlib import Path
@@ -19,6 +20,56 @@ from portal_chart import render_plotly_chart
 # Use one predictable chart theme in every portal module. Charts remain light
 # and readable even when the surrounding Streamlit application uses dark mode.
 pio.templates.default = "plotly_white"
+
+# Present long-running authentication and module changes in the middle of the
+# page instead of leaving the interface looking frozen.
+st.markdown(
+    """
+    <style>
+    div[data-testid="stSpinner"] {
+        position: fixed !important;
+        top: 50% !important;
+        left: 50% !important;
+        right: auto !important;
+        bottom: auto !important;
+        transform: translate(-50%, -50%) !important;
+        z-index: 99999 !important;
+        display: flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        width: auto !important;
+        min-width: 270px !important;
+        max-width: min(420px, calc(100vw - 40px)) !important;
+        min-height: 72px !important;
+        padding: 18px 26px !important;
+        border: 1px solid #d9e5f2 !important;
+        border-radius: 14px !important;
+        background: #ffffff !important;
+        box-shadow:
+            0 16px 45px rgba(18, 52, 86, .20),
+            0 0 0 100vmax rgba(241, 246, 252, .72) !important;
+        color: #123456 !important;
+        font-weight: 700 !important;
+        white-space: nowrap !important;
+        overflow: visible !important;
+    }
+    div[data-testid="stSpinner"] p {
+        margin: 0 !important;
+        color: #123456 !important;
+        font-weight: 700 !important;
+        line-height: 1.35 !important;
+    }
+    @media (max-width: 768px) {
+        div[data-testid="stSpinner"] {
+            left: 50% !important;
+            min-width: min(270px, calc(100vw - 32px)) !important;
+            white-space: normal !important;
+        }
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
 
 # ------------------------------------------------------------------------------
 # Supabase & Database Initialization
@@ -47,12 +98,21 @@ if missing_supabase_secrets:
     )
     st.stop()
 
-supabase = create_client(supabase_url, supabase_anon_key)
-supabase_admin = (
-    create_client(supabase_url, supabase_secret_key)
-    if supabase_secret_key
-    else None
-)
+# Keep one client per browser session. Recreating the client on every Streamlit
+# rerun adds avoidable setup work and discards its authenticated session.
+if "_supabase_client" not in st.session_state:
+    st.session_state._supabase_client = create_client(
+        supabase_url, supabase_anon_key
+    )
+supabase = st.session_state._supabase_client
+
+if "_supabase_admin_client" not in st.session_state:
+    st.session_state._supabase_admin_client = (
+        create_client(supabase_url, supabase_secret_key)
+        if supabase_secret_key
+        else None
+    )
+supabase_admin = st.session_state._supabase_admin_client
 
 
 def get_db_connection():
@@ -62,6 +122,7 @@ def get_db_connection():
     return st.connection("postgres", type="sql", url=POSTGRES_URL.strip())
 
 
+@st.cache_resource(show_spinner=False)
 def init_db():
     """Initializes schema in Supabase PostgreSQL."""
     db_conn = get_db_connection()
@@ -344,13 +405,17 @@ st.markdown(
         opacity: 0.85;
     }
 
+    .photo-modal-toggle {position: absolute; opacity: 0; pointer-events: none;}
+    .photo-thumbnail {display: inline-block; cursor: zoom-in;}
     .photo-modal {
         display: none; position: fixed; inset: 0; z-index: 999999;
         background: rgba(3, 7, 18, .88); padding: 4vh 4vw;
         align-items: center; justify-content: center;
         backdrop-filter: blur(8px);
     }
-    .photo-modal:target {display: flex;}
+    .photo-modal-toggle:checked ~ .photo-modal {display: flex;}
+    .photo-modal-backdrop {position: absolute; inset: 0; cursor: zoom-out;}
+    .photo-modal-image {position: relative; z-index: 1; cursor: zoom-out;}
     .photo-modal img {
         max-width: 92vw; max-height: 88vh; object-fit: contain;
         border-radius: 14px; box-shadow: 0 24px 80px rgba(0,0,0,.65);
@@ -358,6 +423,7 @@ st.markdown(
     .photo-modal-close {
         position: absolute; top: 22px; right: 30px; color: #FFFFFF !important;
         font-size: 42px; line-height: 1; text-decoration: none !important;
+        cursor: pointer; z-index: 2;
     }
     .photo-details-grid {
         display: grid; grid-template-columns: 130px minmax(0, 1fr);
@@ -399,7 +465,8 @@ def handle_logout() -> None:
     for key in (
         "admin_authenticated", "admin_user_id", "admin_email", "admin_username",
         "admin_role", "assigned_dashboard", "supabase_access_token",
-        "supabase_refresh_token",
+        "supabase_refresh_token", "_supabase_session_restored",
+        "_supabase_client", "_supabase_admin_client",
     ):
         st.session_state.pop(key, None)
     st.rerun()
@@ -519,6 +586,7 @@ def authenticate_admin(email: str, password: str) -> bool:
 
         st.session_state.supabase_access_token = session.access_token
         st.session_state.supabase_refresh_token = session.refresh_token
+        st.session_state._supabase_session_restored = True
         st.session_state.admin_user_id = str(user.id)
         st.session_state.admin_email = account["email"]
         st.session_state.admin_username = account["username"]
@@ -1550,6 +1618,7 @@ if "assigned_dashboard" not in st.session_state:
 if (
     st.session_state.get("supabase_access_token")
     and st.session_state.get("supabase_refresh_token")
+    and not st.session_state.get("_supabase_session_restored")
 ):
     try:
         restored_session = supabase.auth.set_session(
@@ -1559,6 +1628,7 @@ if (
         if restored_session.session:
             st.session_state.supabase_access_token = restored_session.session.access_token
             st.session_state.supabase_refresh_token = restored_session.session.refresh_token
+            st.session_state._supabase_session_restored = True
     except Exception:
         st.session_state.admin_authenticated = False
 
@@ -1667,7 +1737,9 @@ if not st.session_state.admin_authenticated:
             unsafe_allow_html=True,
         )
     if login_submitted:
-        if authenticate_admin(login_email, login_password):
+        with st.spinner("Signing in securely…", show_time=True):
+            login_successful = authenticate_admin(login_email, login_password)
+        if login_successful:
             st.session_state.admin_authenticated = True
             st.rerun()
         else:
@@ -1714,6 +1786,7 @@ with st.sidebar:
         ("Evacuation Dashboard", ":material/exit_to_app:"),
         ("CLUP Monitoring", ":material/layers:"),
         ("Project Monitoring", ":material/assignment:"),
+        ("SitRep Dashboard", ":material/emergency_home:"),
     ]
     assigned_module = st.session_state.get("assigned_dashboard")
     if assigned_module == "Project Control":
@@ -1729,6 +1802,8 @@ with st.sidebar:
         st.session_state.portal_section = available_portal_modules[0]
 
     def select_portal_module(module_name):
+        if st.session_state.get("portal_section") != module_name:
+            st.session_state._portal_switching = module_name
         st.session_state.portal_section = module_name
 
     st.markdown('<div class="portal-menu-label">MAIN MENU</div>', unsafe_allow_html=True)
@@ -1744,6 +1819,13 @@ with st.sidebar:
         )
     portal_section = st.session_state.portal_section
 
+portal_switching = st.session_state.pop("_portal_switching", None)
+module_loading = (
+    st.spinner(f"Loading {portal_section}…", show_time=True)
+    if portal_switching
+    else nullcontext()
+)
+
 if portal_section == "Evacuation Dashboard":
     # The evacuation module inherits the authenticated Incident account.
     import importlib
@@ -1754,8 +1836,9 @@ if portal_section == "Evacuation Dashboard":
     # Streamlit Cloud may keep a module whose import specification was
     # discarded between reruns. Remove only the rendered page module and
     # import it cleanly instead of calling importlib.reload().
-    sys.modules.pop(module_name, None)
-    importlib.import_module(module_name)
+    with module_loading:
+        sys.modules.pop(module_name, None)
+        importlib.import_module(module_name)
     st.stop()
 
 if portal_section == "CLUP Monitoring":
@@ -1764,8 +1847,9 @@ if portal_section == "CLUP Monitoring":
     import sys
 
     module_name = "clup.app"
-    sys.modules.pop(module_name, None)
-    importlib.import_module(module_name)
+    with module_loading:
+        sys.modules.pop(module_name, None)
+        importlib.import_module(module_name)
     st.stop()
 
 if portal_section == "Project Monitoring":
@@ -1774,9 +1858,25 @@ if portal_section == "Project Monitoring":
     import sys
 
     module_name = "project_control.app"
-    sys.modules.pop(module_name, None)
-    importlib.import_module(module_name)
+    with module_loading:
+        sys.modules.pop(module_name, None)
+        importlib.import_module(module_name)
     st.stop()
+
+if portal_section == "SitRep Dashboard":
+    # SitRep inherits the authenticated portal account and role hierarchy.
+    import importlib
+    module_name = "sitrep.app"
+    with module_loading:
+        importlib.import_module(module_name).render()
+    st.stop()
+
+# Incident is rendered directly by this file, so keep its loading context open
+# until the selected Incident page has finished building.
+incident_loading_context = None
+if portal_section == "Incident Dashboard" and portal_switching:
+    incident_loading_context = module_loading
+    incident_loading_context.__enter__()
 
 if "pending_dashboard" in st.session_state:
     st.session_state.selected_dashboard = st.session_state.pop("pending_dashboard")
@@ -2036,6 +2136,11 @@ if st.session_state.incident_page == "Settings":
         if admin_role in {"admin", "super_admin"}:
             if st.button("⚙️ Admin settings", use_container_width=True):
                 assignment_names = list(dict.fromkeys([
+                    "Incident Dashboard",
+                    "Evacuation Dashboard",
+                    "CLUP Monitoring",
+                    "Project Monitoring",
+                    "SitRep Dashboard",
                     *all_dashboard_names,
                     *fetch_clup_dashboard_names(),
                 ]))
@@ -2064,21 +2169,22 @@ if selected_dashboard == OVERALL_DASHBOARD_NAME:
             )
             uploaded_df = add_source_label(uploaded_raw_df, name)
             combined_frames.append(uploaded_df)
-            uploaded_gallery = extract_gallery_items(
-                item["data"], item["filename"], uploaded_raw_df
-            )
-            item["gallery"] = uploaded_gallery
-            gallery_items.extend(
-                {
-                    **photo,
-                    "caption": f"{name} · {photo['caption']}",
-                    "details": {
-                        "Source Dashboard": name,
-                        **photo.get("details", {}),
-                    },
-                }
-                for photo in uploaded_gallery
-            )
+            if st.session_state.get("incident_page") == "Gallery":
+                uploaded_gallery = extract_gallery_items(
+                    item["data"], item["filename"], uploaded_raw_df
+                )
+                item["gallery"] = uploaded_gallery
+                gallery_items.extend(
+                    {
+                        **photo,
+                        "caption": f"{name} · {photo['caption']}",
+                        "details": {
+                            "Source Dashboard": name,
+                            **photo.get("details", {}),
+                        },
+                    }
+                    for photo in uploaded_gallery
+                )
     except Exception as error:
         st.error(f"The overall dashboard data could not be loaded: {error}")
         st.stop()
@@ -2096,10 +2202,11 @@ else:
         source_label = selected_item["filename"]
         try:
             df = load_data_file(source, source_label)
-            gallery_items = extract_gallery_items(
-                selected_item["data"], selected_item["filename"], df
-            )
-            selected_item["gallery"] = gallery_items
+            if st.session_state.get("incident_page") == "Gallery":
+                gallery_items = extract_gallery_items(
+                    selected_item["data"], selected_item["filename"], df
+                )
+                selected_item["gallery"] = gallery_items
         except Exception as error:
             st.error(f"The data file could not be loaded: {error}")
             st.stop()
@@ -2113,7 +2220,8 @@ else:
         if stored_bytes and stored_name:
             try:
                 df = load_data_file(BytesIO(stored_bytes), stored_name)
-                gallery_items = extract_gallery_items(stored_bytes, stored_name, df)
+                if st.session_state.get("incident_page") == "Gallery":
+                    gallery_items = extract_gallery_items(stored_bytes, stored_name, df)
                 source_label = f"{stored_name} ({len(df)} records)"
             except Exception as error:
                 st.warning(
@@ -2533,8 +2641,20 @@ if st.session_state.incident_page == "Timeline":
 if st.session_state.incident_page == "Gallery":
     st.subheader("Incident photo list")
     if gallery_items:
-        st.caption(f"{len(gallery_items):,} photo(s) from the current dashboard data.")
-        for photo_number, photo in enumerate(gallery_items):
+        gallery_batch_size = 5
+        gallery_scope = (str(selected_dashboard), len(gallery_items))
+        if st.session_state.get("incident_gallery_scope") != gallery_scope:
+            st.session_state.incident_gallery_scope = gallery_scope
+            st.session_state.incident_gallery_visible = gallery_batch_size
+        visible_photo_count = min(
+            int(st.session_state.get("incident_gallery_visible", gallery_batch_size)),
+            len(gallery_items),
+        )
+        st.caption(
+            f"Showing {visible_photo_count:,} of {len(gallery_items):,} photo(s) "
+            "from the current dashboard data."
+        )
+        for photo_number, photo in enumerate(gallery_items[:visible_photo_count]):
             photo_details = photo.get("details", {})
             with st.container(border=True):
                 photo_column, description_column = st.columns([1, 2], gap="large")
@@ -2546,7 +2666,10 @@ if st.session_state.incident_page == "Gallery":
                         modal_id = f"incident-photo-modal-{photo_number + 1}"
                         st.markdown(
                             f"""
-                            <a href="#{modal_id}" title="View original-size photo">
+                            <input type="checkbox" id="{modal_id}"
+                                   class="photo-modal-toggle">
+                            <label for="{modal_id}" class="photo-thumbnail"
+                                   title="View original-size photo">
                                 <img src="{image_source}"
                                      alt="Incident photo {photo_number + 1}"
                                      style="width:260px;max-width:100%;height:180px;
@@ -2554,12 +2677,17 @@ if st.session_state.incident_page == "Gallery":
                                             border:1px solid #3b4250;
                                             box-shadow:0 8px 24px rgba(0,0,0,.25);
                                             cursor:zoom-in;display:block;">
-                            </a>
-                            <div id="{modal_id}" class="photo-modal">
-                                <a href="#" class="photo-modal-close"
-                                   aria-label="Close photo">&times;</a>
-                                <img src="{image_source}"
-                                     alt="Original incident photo {photo_number + 1}">
+                            </label>
+                            <div class="photo-modal">
+                                <label for="{modal_id}" class="photo-modal-backdrop"
+                                       aria-label="Close photo"></label>
+                                <label for="{modal_id}" class="photo-modal-close"
+                                       aria-label="Close photo">&times;</label>
+                                <label for="{modal_id}" class="photo-modal-image"
+                                       title="Click to close">
+                                    <img src="{image_source}"
+                                         alt="Original incident photo {photo_number + 1}">
+                                </label>
                             </div>
                             """,
                             unsafe_allow_html=True,
@@ -2598,6 +2726,19 @@ if st.session_state.incident_page == "Gallery":
                         f'<div class="photo-details-grid">{detail_rows}</div>',
                         unsafe_allow_html=True,
                     )
+        remaining_photos = len(gallery_items) - visible_photo_count
+        if remaining_photos > 0:
+            if st.button(
+                f"See more photos ({remaining_photos:,} remaining)",
+                icon=":material/add_photo_alternate:",
+                use_container_width=True,
+                key="incident_gallery_see_more",
+            ):
+                st.session_state.incident_gallery_visible = min(
+                    visible_photo_count + gallery_batch_size,
+                    len(gallery_items),
+                )
+                st.rerun()
     else:
         st.info(
             "No photos were found. For CSV files, add a Photo or Image URL "
@@ -2655,3 +2796,6 @@ if st.session_state.incident_page == "Records":
         file_name=f"{selected_dashboard.lower().replace(' ', '_')}_records.csv",
         mime="text/csv",
     )
+
+if incident_loading_context is not None:
+    incident_loading_context.__exit__(None, None, None)
