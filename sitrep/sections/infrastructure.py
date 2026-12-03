@@ -19,10 +19,11 @@ def exact_costs(costs):
     total=exact['Estimated cost (PHP)'].sum()
     st.markdown(f'**Total reported estimate: ₱{total:,.2f}**')
     table(exact)
-    st.caption('Province totals follow the Region filter. Housing damage is reported separately.')
+    st.caption('Province totals follow the location filters. Housing damage is reported separately.')
 
 
 def render(d):
+    area_label=st.session_state.get('geo_group_label','City/Municipality')
     st.markdown('''<style>
     [class*="st-key-infra_panel_"]{background:#fff!important;border:1px solid #dce5ef!important;border-radius:11px!important;padding:14px!important;box-sizing:border-box}
     @media(min-width:751px){
@@ -67,7 +68,7 @@ def render(d):
             st.caption('Bar labels are rounded to whole millions. Open exact cost estimates for full amounts.')
     left,right=st.columns(2,gap='medium')
     with left,st.container(border=True,key='infra_panel_housing'):
-        bars(by_area(d,'Damage Houses ',{'Totally':4,'Partially':5}).melt('Municipality',var_name='Damage',value_name='Houses'),'Municipality','Houses','Housing Damage by Region',series='Damage',compact=True,hide_zero=True)
+        bars(by_area(d,'Damage Houses ',{'Totally':4,'Partially':5}).melt('Municipality',var_name='Damage',value_name='Houses'),'Municipality','Houses','Housing Damage by '+area_label+'',series='Damage',compact=True,hide_zero=True)
         st.caption(f'{num(d,"Damage Houses ",4)+num(d,"Damage Houses ",5):,.0f} damaged houses reported in this selection.')
     with right,st.container(border=True,key='infra_panel_access'):
         roads=d['Roads and Bridges']
@@ -85,7 +86,7 @@ def render(d):
         with column,st.container(border=True,key='infra_panel_'+key):
             counts=d[sheet].iloc[:,5].fillna('Not specified').value_counts()
             bars(pd.DataFrame({'Status':counts.index,'Records':counts.values}),'Status','Records',label,compact=True)
-    st.caption('Historical snapshot · All figures follow the Region filter. Cost estimates remain subject to assessment.')
+    st.caption('Historical snapshot · All figures follow the location filters. Cost estimates remain subject to assessment.')
     with st.expander('Source records',expanded=False):
         selected=st.selectbox('Record category',SOURCES,key='infrastructure_source')
         display=records(d,selected).rename(columns={'SpotName':'Spot Name','ItemName':'Record ID','Update date and time':'Last Updated','changer':'Updated By'}).astype(object)

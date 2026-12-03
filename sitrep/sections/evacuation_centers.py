@@ -7,6 +7,7 @@ from ..charts import bars, by_area
 
 
 def render(d):
+    area_label=st.session_state.get('geo_group_label','City/Municipality')
     st.markdown('''<style>
     [class*="st-key-evac_panel_"]{background:#fff!important;border:1px solid #dce5ef!important;border-radius:11px!important;padding:14px!important;box-sizing:border-box}
     .st-key-evac_metrics .kpi:nth-child(2){--color:#168bff!important;--pale:#eef6ff!important;--line:#d4e6fb!important}
@@ -44,13 +45,13 @@ def render(d):
             regional=regional.groupby('Municipality',as_index=False)[['Inside ECs','Outside ECs']].sum()
             active=regional.loc[regional[['Inside ECs','Outside ECs']].sum(axis=1)>0]
             bars(active.melt('Municipality',var_name='Location',value_name='Persons'),
-                 'Municipality','Persons','Current Displacement by Region',series='Location',compact=True,hide_zero=True)
+                 'Municipality','Persons','Current Displacement by '+area_label+'',series='Location',compact=True,hide_zero=True)
             zero=len(regional)-len(active)
             if zero:st.caption(f'{zero} other {"region" if zero==1 else "regions"} reported no current displacement.')
         with st.container(border=True,key='evac_panel_centers'):
             centers=by_area(d,'Affected population',{'Centers':8}).groupby('Municipality',as_index=False)['Centers'].sum()
             active_centers=centers.loc[centers.Centers>0]
-            bars(active_centers,'Municipality','Centers','Current Evacuation Centers by Region',compact=True)
+            bars(active_centers,'Municipality','Centers','Current Evacuation Centers by '+area_label+'',compact=True)
             zero=len(centers)-len(active_centers)
             if zero:st.caption(f'{zero} other {"region" if zero==1 else "regions"} reported no current evacuation centers.')
     with right:
@@ -63,7 +64,7 @@ def render(d):
                 st.markdown(f'<div class="evac-takeaway"><b>{100-share:.1f}%</b> of displaced persons are outside ECs.</div>',unsafe_allow_html=True)
             else:
                 st.info('No current displacement reported for this selection.')
-    st.caption('Historical snapshot · All figures follow the Region filter. Center capacity data is not supplied.')
+    st.caption('Historical snapshot · All figures follow the location filters. Center capacity data is not supplied.')
     with st.expander('Source records',expanded=False):
         display=records(d,'Affected population').astype(object)
         table(display.where(display.notna(),'Not provided'))

@@ -55,6 +55,7 @@ def service_chart(d,label):
 
 
 def render(d):
+    area_label=st.session_state.get('geo_group_label','City/Municipality')
     st.markdown('''<style>
     [class*="st-key-service_panel_"]{background:#fff!important;border:1px solid #dce5ef!important;border-radius:11px!important;padding:14px!important;box-sizing:border-box}
     .service-note{background:#edf6ff;border-left:3px solid #168bff;border-radius:7px;padding:11px 14px;font-size:13px;color:#35516e;line-height:1.6;margin:8px 0 12px}
@@ -84,7 +85,7 @@ def render(d):
     left,right=st.columns(2,gap='medium')
     with left,st.container(border=True,key='service_panel_water'):service_chart(d,'Water')
     with right,st.container(border=True,key='service_panel_power'):service_chart(d,'Power')
-    st.caption('Historical report · Counts and percentages follow the Region filter and describe supplied records, not nationwide service coverage.')
+    st.caption('Historical report · Counts and percentages follow the location filters and describe supplied records, not nationwide service coverage.')
     with st.expander('Source records',expanded=False):
         label=st.selectbox('Service',list(SERVICES),key='resource_source_service')
         display=records(d,SERVICES[label]).astype(object)

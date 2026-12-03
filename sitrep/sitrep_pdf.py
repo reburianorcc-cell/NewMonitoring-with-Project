@@ -68,7 +68,7 @@ def _sum(frame,index):
 
 
 def _regional(frame):
-    return frame.groupby('_region',sort=False) if not frame.empty else []
+    return frame.groupby('_municipality' if frame.attrs.get('geographic_label') else '_region',sort=False) if not frame.empty else []
 
 
 def _numeric_rows(frame,indices):
@@ -86,6 +86,7 @@ def _status(v):
 
 def generate_sitrep(d,report_no=None,scope='All Regions',narrative='',include_annexes=True,heading=None,update_timestamp=None):
     _fonts();out=BytesIO();story=[]
+    area_label=next((f.attrs.get('geographic_label') for f in d.values() if f.attrs.get('geographic_label')),'Region')
     main=d['Main Spot'];mainrow=main.iloc[0] if not main.empty else None
     event=str(mainrow.iloc[2]) if mainrow is not None else 'Event not reported'
     event=event.replace('Tropical Cyclone ','TC ')
@@ -135,23 +136,23 @@ def generate_sitrep(d,report_no=None,scope='All Regions',narrative='',include_an
     if not inc.empty:
         incident_rows=[['TOTAL']+incident_counts(inc)]+[[region]+incident_counts(f) for region,f in _regional(inc)]
     text('Reported incidents by region. Flood status is the status recorded at the report date.',6,True)
-    h=[['REGION','River swelling','Flooded areas','','','Tornado / strong winds','Uprooted / fallen tree','Rain-induced landslide'],['','','Flooded','Subsided','Receding','','','']]
+    h=[[area_label.upper(),'River swelling','Flooded areas','','','Tornado / strong winds','Uprooted / fallen tree','Rain-induced landslide'],['','','Flooded','Subsided','Receding','','','']]
     add(h,incident_rows,[1.3,1,1,1,1,1.1,1.1,1.1],spans=[((0,0),(0,1)),((1,0),(1,1)),((2,0),(4,0)),((5,0),(5,1)),((6,0),(6,1)),((7,0),(7,1))],font=5.8)
     band('AFFECTED POPULATION')
     if not pop.empty:text(f'A total of {num(d,"Affected population",5):,.0f} families or {num(d,"Affected population",6):,.0f} persons were affected. Of these, {num(d,"Affected population",10):,.0f} families or {num(d,"Affected population",12):,.0f} persons were inside {num(d,"Affected population",8):,.0f} ECs and {num(d,"Affected population",14):,.0f} families or {num(d,"Affected population",16):,.0f} persons were outside ECs.',6.2,True)
-    add([['REGION','AFFECTED','','','INSIDE ECs','','','OUTSIDE ECs',''],['','Brgy.','Families','Persons','No. ECs','Families','Persons','Families','Persons']],_numeric_rows(pop,[4,5,6,8,10,12,14,16]),[1.5,.65,1,1.1,.65,.85,1,.85,1],spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(6,0)),((7,0),(8,0))],font=5.7)
+    add([[area_label.upper(),'AFFECTED','','','INSIDE ECs','','','OUTSIDE ECs',''],['','Brgy.','Families','Persons','No. ECs','Families','Persons','Families','Persons']],_numeric_rows(pop,[4,5,6,8,10,12,14,16]),[1.5,.65,1,1.1,.65,.85,1,.85,1],spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(6,0)),((7,0),(8,0))],font=5.7)
     band('CASUALTIES');cas=d['Cassualties version 2'];rows=[]
     if not cas.empty:
         for region,f in [('TOTAL',cas)]+list(_regional(cas)):
             vals=[_sum(f,i) for i in range(4,10)];rows.append([region]+vals+[vals[i]+vals[i+3] for i in range(3)])
-    add([['REGION','VALIDATED','','','FOR VALIDATION','','','TOTAL REPORTED','',''],['','Dead','Injured','Missing','Dead','Injured','Missing','Dead','Injured','Missing']],rows,[1.5]+[1]*9,spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(6,0)),((7,0),(9,0))],font=5.7)
+    add([[area_label.upper(),'VALIDATED','','','FOR VALIDATION','','','TOTAL REPORTED','',''],['','Dead','Injured','Missing','Dead','Injured','Missing','Dead','Injured','Missing']],rows,[1.5]+[1]*9,spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(6,0)),((7,0),(9,0))],font=5.7)
     band('ROADS AND BRIDGES');roads=d['Roads and Bridges'];rows=[]
     if not roads.empty:
         for region,f in [('TOTAL',roads)]+list(_regional(roads)):
             types=f.iloc[:,4].fillna('').astype(str).str.lower();statuses=f.iloc[:,7].fillna('').astype(str).str.upper()
             bridge=types.str.contains('bridge');np=statuses.str.contains('NPATV');lv=statuses.str.contains('PTLV');allv=statuses.str.contains('PATV')&~np
             rows.append([region,int((~bridge&np).sum()),int((bridge&np).sum()),int((~bridge&allv).sum()),int((bridge&allv).sum()),int(lv.sum())])
-    add([['REGION','NOT PASSABLE','','PASSABLE - ALL VEHICLES','','LIGHT VEHICLES'],['','Roads','Bridges','Roads','Bridges','Roads / bridges']],rows,[1.6,1,1,1,1,1.3],spans=[((0,0),(0,1)),((1,0),(2,0)),((3,0),(4,0)),((5,0),(5,1))],font=5.9)
+    add([[area_label.upper(),'NOT PASSABLE','','PASSABLE - ALL VEHICLES','','LIGHT VEHICLES'],['','Roads','Bridges','Roads','Bridges','Roads / bridges']],rows,[1.6,1,1,1,1,1.3],spans=[((0,0),(0,1)),((1,0),(2,0)),((3,0),(4,0)),((5,0),(5,1))],font=5.9)
     story.append(PageBreak())
     # Service summaries preserve the unit of the Excel rows (provider / outage records).
     for name,title in [('Power','POWER'),('Water Supply','WATER SUPPLY'),('Communication Lines','COMMUNICATION LINES'),('Status of Airports','STATUS OF AIRPORTS'),('Status Seaports','STATUS OF SEAPORTS')]:
@@ -167,13 +168,13 @@ def generate_sitrep(d,report_no=None,scope='All Regions',narrative='',include_an
                 else:
                     counts=part.iloc[:,5].map(_status).value_counts();row=[region]+[int(counts.get(label,0)) for label in labels]
                 rows.append(row)
-        add([['REGION']+labels],rows,[1.4]+[1]*len(labels),font=6.3)
+        add([[area_label.upper()]+labels],rows,[1.4]+[1]*len(labels),font=6.3)
         if utility:text('Restoration dates are shown as recorded; absence of a restoration date is not proof of an ongoing outage. Source date anomalies are retained.',5.8,True)
     story.append(Spacer(1,8))
     band('DAMAGED HOUSES')
-    add([['REGION','NO. OF DAMAGED HOUSES','','','AMOUNT (PHP)'],['','Totally','Partially','Total','']],[[r[0],r[1],r[2],r[1]+r[2],r[3]] for r in _numeric_rows(d['Damage Houses '],[4,5,6])],[1.4,1,1,1,1.3],spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(4,1))])
+    add([[area_label.upper(),'NO. OF DAMAGED HOUSES','','','AMOUNT (PHP)'],['','Totally','Partially','Total','']],[[r[0],r[1],r[2],r[1]+r[2],r[3]] for r in _numeric_rows(d['Damage Houses '],[4,5,6])],[1.4,1,1,1,1.3],spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(4,1))])
     band('DAMAGE TO INFRASTRUCTURE')
-    add([['REGION','NUMBER OF DAMAGED INFRASTRUCTURE','COST OF DAMAGE (PHP)']],_numeric_rows(d['Damage to Infrastructure'],[7,11]),[1.2,1.5,1.5])
+    add([[area_label.upper(),'NUMBER OF DAMAGED INFRASTRUCTURE','COST OF DAMAGE (PHP)']],_numeric_rows(d['Damage to Infrastructure'],[7,11]),[1.2,1.5,1.5])
     from .impact_summary import derive
     for name,title in [('Class Suspension','CLASS SUSPENSION'),('Work Suspension','WORK SUSPENSION')]:
         band(title);f=d[name];rows=[]
@@ -182,7 +183,7 @@ def generate_sitrep(d,report_no=None,scope='All Regions',narrative='',include_an
                 duration=next((m for m in derive({name:part}) if m['unit'] in ('days','record-days')),None)
                 rows.append([region,len(part),duration['rows'] if duration else 0,duration['value'] if duration else None])
         text('Days exclude the resumption date. Totals sum completed records; overlapping records are not unique calendar days.',6,True)
-        add([['REGION','SUSPENSION RECORDS','RECORDS WITH VALID DATES','SUSPENSION RECORD-DAYS']],rows,[1.1,1,1.1,1.1])
+        add([[area_label.upper(),'SUSPENSION RECORDS','RECORDS WITH VALID DATES','SUSPENSION RECORD-DAYS']],rows,[1.1,1,1.1,1.1])
     band('RESOURCES AND ASSISTANCE')
     text('Resource stock, required quantities, delivery quantities and shortages: not supplied in the uploaded workbook.',6.5,True)
     from .response_pdf import response_pages
@@ -224,15 +225,15 @@ def generate_sitrep(d,report_no=None,scope='All Regions',narrative='',include_an
             # Preserve top-level groups for repeated CUM/NOW or validation headers.
             heads=[labels];spans=[]
             if name=='Affected population':
-                heads=[['REGION','AFFECTED','','','NO. ECs','','INSIDE ECs','','','','OUTSIDE ECs','','',''],
+                heads=[[area_label.upper(),'AFFECTED','','','NO. ECs','','INSIDE ECs','','','','OUTSIDE ECs','','',''],
                        ['','Brgy.','Families','Persons','CUM','NOW','Families CUM','Families NOW','Persons CUM','Persons NOW','Families CUM','Families NOW','Persons CUM','Persons NOW']]
                 spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(5,0)),((6,0),(9,0)),((10,0),(13,0))]
             elif name=='Cassualties version 2':
-                heads=[['REGION','VALIDATED','','','FOR VALIDATION','',''],['','Dead','Injured','Missing','Dead','Injured','Missing']]
+                heads=[[area_label.upper(),'VALIDATED','','','FOR VALIDATION','',''],['','Dead','Injured','Missing','Dead','Injured','Missing']]
                 spans=[((0,0),(0,1)),((1,0),(3,0)),((4,0),(6,0))]
             rows=[];groups=[]
             if name not in ['Affected population','Cassualties version 2','Damage Houses ']:
-                for region,region_frame in f.groupby('_region',sort=False):
+                for region,region_frame in _regional(f):
                     groups.append((len(rows),GREEN));rows.append([str(region)]+['']*(len(columns)-1))
                     for province,part in region_frame.groupby('Province',sort=False,dropna=False):
                         if pd.notna(province):groups.append((len(rows),PINK));rows.append([str(province)]+['']*(len(columns)-1))
@@ -246,7 +247,7 @@ def generate_sitrep(d,report_no=None,scope='All Regions',narrative='',include_an
             if not name.startswith('Uploaded:'):continue
             story.append(PageBreak())
             text(name,9)
-            original=f.drop(columns=['_region','_municipality'],errors='ignore')
+            original=f.loc[:,~f.columns.astype(str).str.startswith('_')]
             add([list(original.columns)],original.fillna('Not reported').values.tolist(),font=5.5)
     def footer(canvas,document):
         canvas.saveState();canvas.setFont('SitRep',5.5)

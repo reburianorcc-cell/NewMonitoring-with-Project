@@ -33,6 +33,7 @@ def incident_details(incidents):
 
 
 def render(d):
+    area_label=st.session_state.get('geo_group_label','City/Municipality')
     st.markdown('''<style>
     .st-key-calamity_types,.st-key-calamity_regions,.st-key-calamity_timeline,.st-key-calamity_suspensions{background:#fff!important;border:1px solid #dce5ef!important;border-radius:11px!important;padding:14px!important;box-shadow:0 2px 8px #24446b06}
     /* Stretch each pair to the same row height; allow content to grow. */
@@ -88,7 +89,7 @@ def render(d):
         with st.container(border=True,key='calamity_regions'):
             regions=incidents['_region'].value_counts()
             bars(pd.DataFrame({'Region':regions.index,'Reports':regions.values}),
-                 'Region','Reports','Incident Records by Region',compact=True)
+                 'Region','Reports','Incident Records by '+area_label+'',compact=True)
     left,right=st.columns([1.25,1],gap='medium')
     with left:
         with st.container(border=True,key='calamity_timeline'):
@@ -126,9 +127,9 @@ def render(d):
                 counts=d[sheet]['_region'].value_counts()
                 groups.append(pd.DataFrame({'Region':counts.index,'Records':counts.values,'Record type':kind}))
             suspensions=pd.concat(groups,ignore_index=True)
-            bars(suspensions,'Region','Records','Suspension Records by Region',series='Record type',compact=True,dense=True,hide_zero=True)
+            bars(suspensions,'Region','Records','Suspension Records by '+area_label+'',series='Record type',compact=True,dense=True,hide_zero=True)
             st.caption('Zero-value bars are omitted. Counts represent reported records, not active suspensions.')
-    st.caption('Historical snapshot · Record counts follow the Region filter. Suspension entries may cover multiple municipalities.')
+    st.caption('Historical snapshot · Record counts follow the location filters. Suspension entries may cover multiple municipalities.')
     with st.expander('Source records',expanded=False):
         selected=st.selectbox('Record category',['Main Spot','Class Suspension','Work Suspension','Related Incidents'],key='calamity_source_category')
         display=records(d,selected).copy()

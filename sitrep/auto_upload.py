@@ -67,7 +67,9 @@ def parse_table(raw,label):
     if name=='Response Clusters':validate_response(f)
     if name=='Main Spot' and len(f)!=1:raise ValueError('Main Spot must contain one event: '+label)
     f['_region']=f['Region'].fillna('Not specified').astype(str) if 'Region' in f else 'Not specified'
-    f['_municipality']=f['_region']
+    from .geography import normalized
+    f=normalized(f)
+    f['_municipality']=f['_geo_city'].replace('', 'Not reported')
     return name,f
 
 def read_file(name,payload):
@@ -79,7 +81,7 @@ def read_file(name,payload):
         if raw is None:raise ValueError('Unable to decode '+name)
         return [(name,*parse_table(raw,name))]
     book=pd.ExcelFile(BytesIO(payload))
-    return [(name+' / '+sheet,*parse_table(pd.read_excel(book,sheet_name=sheet,header=None),name+' / '+sheet)) for sheet in book.sheet_names]
+    return [(name+' / '+sheet,*parse_table(pd.read_excel(book,sheet_name=sheet,header=None),name+' / '+sheet)) for sheet in book.sheet_names if sheet!='_pict']
 
 def prepare_batch(files):
     grouped={};summary=[];errors=[]
