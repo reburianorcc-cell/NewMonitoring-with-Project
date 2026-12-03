@@ -7,8 +7,3 @@ dashboard_admin.db
 __pycache__/
 *.pyc
 dashboard_admin.db
-
-.streamlit/
-__pycache__/
-*.pyc
-dashboard_admin.db
