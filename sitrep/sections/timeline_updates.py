@@ -2,6 +2,7 @@ import streamlit as st
 from ..charts import source
 
 def render(d):
+ area_label=st.session_state.get('geo_group_label','City/Municipality')
  st.subheader('Incident Updates')
  f=d['Related Incidents']
  if f.empty:st.info('No incident updates for this selection.')

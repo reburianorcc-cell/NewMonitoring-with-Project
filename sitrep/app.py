@@ -39,12 +39,9 @@ def render():
  elif not st.session_state.get('report_id'):
   st.info('Open Settings to create a dashboard and its first SitRep.')
  else:
-  a,spacer=st.columns([2,4],vertical_alignment="bottom")
-  municipalities=sorted({m for f in book.values() if '_region' in f for m in f._region.dropna() if m!='Not specified'})
-  with a:mun=st.selectbox('Region',['All Regions']+municipalities)
-  st.session_state.selected_region=mun
+  from .geography import location_controls
+  d=location_controls(book,st.session_state.get('report_meta',{}),st.session_state.report_id)
   st.caption('Selected SitRep • '+str(book['Main Spot'].iloc[0,2]) if not book['Main Spot'].empty else 'Selected SitRep')
-  d={k:(f.loc[f._region.eq(mun)].copy() if mun!='All Regions' and '_region' in f and k!='Main Spot' else f.copy()) for k,f in book.items()}
   if st.session_state.page!='reports' and not any(not f.empty for k,f in d.items() if k!='Main Spot'):
    st.info('No section data yet. Upload CSV or Excel files in Settings for this SitRep.')
   else:

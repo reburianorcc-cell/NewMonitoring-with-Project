@@ -1,0 +1,1 @@
+Passed all 14 CDO sample Excel imports (168 records), 12 barangay filters, regional/provincial/city automatic grouping fixtures, all 10 SitRep navigation views under a selected barangay, and scoped PDF summary. Supabase storage code and unrelated portal modules compared byte-for-byte with supplied archive. Live database access was not tested.

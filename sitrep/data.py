@@ -17,7 +17,9 @@ def load_workbook(source):
   f['_region']=f['Region'].fillna('Not specified').astype(str) if 'Region' in f else 'Not specified'
   # Population and housing are regional totals. Consistent regional charts
   # avoid mixing province, municipality and regional subtotals.
-  f['_municipality']=f['_region']
+  from .geography import normalized
+  f=normalized(f)
+  f['_municipality']=f['_geo_city'].replace('', 'Not reported')
   result[name]=f
  for required in ['Main Spot','Affected population','Damage to Infrastructure']:
   if required not in result:raise ValueError('Missing worksheet: '+required)
@@ -29,4 +31,4 @@ def num(d,sheet,col):
  return pd.to_numeric(f.iloc[:,col].astype(str).str.replace(',','',regex=False),errors='coerce').sum()
 
 def records(d,name):
- return d.get(name,pd.DataFrame()).drop(columns=['_municipality','_region'],errors='ignore').copy()
+ return d.get(name,pd.DataFrame()).loc[:,lambda frame:~frame.columns.astype(str).str.startswith('_')].copy()
